@@ -1,0 +1,19 @@
+# Support Vector Machine Bayesian Optimization Configuration
+# Efficiently tunes SVM hyperparameters using Bayesian optimization
+
+model_type: sklearn_svm
+
+search_method: bayesian
+
+n_iterations: 25
+
+param_grid:
+  C: [0.1, 1.0, 10.0, 100.0]
+  kernel: ["linear", "rbf", "poly"]
+  gamma: ["scale", "auto"]
+  degree: [2, 3, 4]  # Only used for poly kernel
+
+data_config:
+  dataset: breast_cancer
+  test_size: 0.2
+  random_state: 42

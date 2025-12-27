@@ -1,0 +1,23 @@
+# PyTorch Neural Network Bayesian Optimization Configuration
+# This configuration uses Bayesian optimization to efficiently explore the parameter space
+
+model_type: pytorch_mlp
+
+search_method: bayesian
+
+# Number of iterations for Bayesian optimization
+n_iterations: 30
+
+param_grid:
+  hidden_dim: [32, 64, 128, 256]
+  n_layers: [1, 2, 3]
+  dropout: [0.1, 0.2, 0.3, 0.4, 0.5]
+  learning_rate: [0.0001, 0.001, 0.01]
+  batch_size: [16, 32, 64]
+  n_epochs: [30, 50, 100]
+  optimizer: ["adam", "sgd"]
+
+data_config:
+  dataset: wine
+  test_size: 0.2
+  random_state: 42

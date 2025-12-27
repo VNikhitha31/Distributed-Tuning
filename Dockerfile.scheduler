@@ -1,0 +1,25 @@
+FROM python:3.10-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
+COPY requirements.txt .
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy source code
+COPY scheduler.py .
+COPY cli.py .
+
+# Create directories
+RUN mkdir -p /app/configs /app/logs
+
+# Command to keep container running (scheduler is triggered via CLI)
+CMD ["tail", "-f", "/dev/null"]
