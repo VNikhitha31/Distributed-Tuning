@@ -1,6 +1,7 @@
 """
 Scheduler Service - Dispatches hyperparameter tuning jobs to worker nodes
 """
+
 import json
 import logging
 import time
@@ -34,11 +35,10 @@ class HyperparameterSpace:
         return [dict(zip(self.param_names, c)) for c in combos]
 
     def random_sample(self, n_samples: int = 1) -> List[Dict[str, Any]]:
-        samples = []
-        for _ in range(n_samples):
-            sample = {k: np.random.choice(v) for k, v in self.param_grid.items()}
-            samples.append(sample)
-        return samples
+        return [
+            {k: np.random.choice(v) for k, v in self.param_grid.items()}
+            for _ in range(n_samples)
+        ]
 
 
 # -------------------- Bayesian Optimizer --------------------
@@ -93,10 +93,6 @@ class BayesianOptimizer:
 
         return best_candidate or self.param_space.random_sample(1)[0]
 
-    def update(self, params: Dict[str, Any], score: float):
-        self.X_observed.append(self._params_to_array(params))
-        self.y_observed.append(score)
-
 
 # -------------------- Scheduler --------------------
 
@@ -116,6 +112,9 @@ class Scheduler:
             "user": postgres_user,
             "password": postgres_password,
         }
+        self.connection = None
+        self.channel = None
+        self.db_conn = None
 
     def connect(self):
         # RabbitMQ
@@ -125,8 +124,6 @@ class Scheduler:
                     pika.ConnectionParameters(
                         host=self.rabbitmq_host,
                         credentials=pika.PlainCredentials("guest", "guest"),
-                        heartbeat=600,
-                        blocked_connection_timeout=300,
                     )
                 )
                 self.channel = self.connection.channel()
@@ -158,8 +155,7 @@ class Scheduler:
                     completed_jobs INT DEFAULT 0,
                     best_score FLOAT,
                     best_params JSONB,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
             c.execute("""
@@ -200,11 +196,11 @@ class Scheduler:
     def dispatch_jobs(self, exp_id: str, config: Dict[str, Any]):
         space = HyperparameterSpace(config["param_grid"])
 
-        if config["search_method"] == "grid":
-            params_list = space.grid_search_combinations()
-        else:
-            optimizer = BayesianOptimizer(space)
-            params_list = [optimizer.suggest_next() for _ in range(config.get("n_iterations", 50))]
+        params_list = (
+            space.grid_search_combinations()
+            if config["search_method"] == "grid"
+            else space.random_sample(config.get("n_iterations", 50))
+        )
 
         for p in params_list:
             job = {
@@ -212,7 +208,6 @@ class Scheduler:
                 "experiment_id": exp_id,
                 "model_type": config["model_type"],
                 "params": p,
-                "data_config": config.get("data_config", {}),
             }
             self.channel.basic_publish(
                 exchange="",
@@ -221,9 +216,9 @@ class Scheduler:
                 properties=pika.BasicProperties(delivery_mode=2),
             )
 
-    # ✅ -------- FIX ADDED HERE --------
+    # -------- CLI SUPPORT METHODS --------
+
     def monitor_experiment(self, experiment_id: str) -> Dict[str, Any]:
-        """Return current experiment status (used by CLI)"""
         with self.db_conn.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute("""
                 SELECT experiment_id, status, total_jobs, completed_jobs,
@@ -253,6 +248,17 @@ class Scheduler:
                 "avg_score": stats["avg_score"],
                 "best_params": exp["best_params"],
             }
+
+    def get_best_result(self, experiment_id: str) -> Dict[str, Any]:
+        with self.db_conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("""
+                SELECT score, params, metrics, execution_time, worker_id
+                FROM results
+                WHERE experiment_id = %s
+                ORDER BY score DESC
+                LIMIT 1
+            """, (experiment_id,))
+            return cursor.fetchone()
 
     def close(self):
         if self.connection:

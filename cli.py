@@ -172,8 +172,14 @@ def get_results(args):
                 print(f"  {k}: {v}")
 
             print("\nMetrics:")
-            for k, v in result['metrics'].items():
-                print(f"  {k}: {v:.4f}")
+            if result.get("metrics"):
+                for k, v in result["metrics"].items():
+                    try:
+                        print(f"  {k}: {float(v):.4f}")
+                    except Exception:
+                        print(f"  {k}: {v}")
+            else:
+                print("  No additional metrics available")
 
         else:
             with scheduler.db_conn.cursor() as cursor:
@@ -266,7 +272,6 @@ def main():
         description="Distributed Hyperparameter Tuning Framework"
     )
 
-    # ✅ CRITICAL FIX: Docker service names
     parser.add_argument('--rabbitmq-host', default='rabbitmq')
     parser.add_argument('--postgres-host', default='postgres')
     parser.add_argument('--postgres-db', default='tuning_results')
